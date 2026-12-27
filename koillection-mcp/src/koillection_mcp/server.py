@@ -6,6 +6,7 @@ import functools
 import hashlib
 import inspect
 import mimetypes
+import os
 import time
 from pathlib import Path
 from typing import Annotated, Any, Callable
@@ -1806,4 +1807,19 @@ def have_vs_want_summary(
 
 
 def main() -> None:
+    transport = (os.getenv("MCP_TRANSPORT") or "stdio").strip() or "stdio"
+    if transport == "streamable-http":
+        host = os.getenv("MCP_HOST", "0.0.0.0")
+        port = int(os.getenv("MCP_PORT", "8767"))
+        # stderr only — stdout is reserved for stdio JSON-RPC.
+        mcp.run(
+            transport="streamable-http",
+            host=host,
+            port=port,
+            streamable_http_path="/mcp",
+            stateless_http=True,
+        )
+        return
+    if transport != "stdio":
+        raise SystemExit(f"Unsupported MCP_TRANSPORT: {transport}")
     mcp.run(transport="stdio")

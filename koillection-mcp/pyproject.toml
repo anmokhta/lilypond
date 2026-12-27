@@ -1,7 +1,7 @@
 [project]
 name = "koillection-mcp"
 version = "0.1.0"
-description = "Read-only MCP server for Koillection (Goal 1 Track A)"
+description = "MCP server for Koillection (Goal 1 Track A)"
 readme = "README.md"
 authors = [
     { name = "Andrew Mok", email = "amokhtarzadeh22@gmail.com" }

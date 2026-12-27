@@ -1,6 +1,6 @@
 # koillection-mcp
 
-MCP server for Koillection. Runs as a local stdio process (no Mac app).
+MCP server for Koillection. Default transport is local stdio. Set `MCP_TRANSPORT=streamable-http` for MetaMCP / Docker (`/mcp` on port 8767).
 
 Read tools plus full CRUD for collections/subcollections, items, item data, templates, fields, and tags. **Every write tool defaults to `dry_run=true`** (preview only); applying requires `dry_run=false`, and deletes require an exact confirm title/name.
 
@@ -18,6 +18,14 @@ uv sync
 ```bash
 uv run koillection-mcp
 ```
+
+## Run (streamable HTTP)
+
+```bash
+MCP_TRANSPORT=streamable-http MCP_HOST=0.0.0.0 MCP_PORT=8767 uv run koillection-mcp
+```
+
+MetaMCP on `tertius` uses the Compose service `koillection-mcp` at `http://192.168.86.31:8767/mcp`.
 
 ## Tests
 

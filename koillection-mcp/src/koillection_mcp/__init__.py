@@ -1,4 +1,4 @@
-"""Koillection MCP — read-only stdio server for Cursor / Claude Desktop."""
+"""Koillection MCP server for Cursor, Claude Desktop, and MetaMCP."""
 
 from koillection_mcp.server import main
 
