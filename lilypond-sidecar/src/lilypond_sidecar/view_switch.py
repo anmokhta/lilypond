@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -27,6 +28,14 @@ OWNED_CELL_RE = re.compile(
     re.DOTALL,
 )
 OWNED_TRUE = {"1", "true", "True"}
+INFO_START = "<!-- Additional data -->"
+INFO_END = "<!-- Child collections -->"
+DATUM_ROW_START = '<div class="datum-row s12 l5 xl4">'
+PRICE_ROW_RE = re.compile(r'<div class="datum-row s12 l5 xl4">\s*<span class="label">([^<]*) :</span>([^<]*)</div>')
+NOT_OWNED_SUFFIX = " (not owned)"
+OWNED_SUFFIX = " (owned)"
+
+log = logging.getLogger("lilypond_sidecar.view_switch")
 
 DELETE_MESSAGE = "Are you sure you want to delete this item ? It will be permanently lost..."
 
@@ -348,14 +357,108 @@ def _owned_flags_from_data(data: dict[str, dict[str, dict[str, Any]]], items: li
 
 
 def _load_data(client: KoillectionClient, items: list[PageItem]) -> dict[str, dict[str, dict[str, Any]]]:
+    return _load_item_data(client, [item.id for item in items])
+
+
+def _load_item_data(client: KoillectionClient, item_ids: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
     client._auth_headers()  # log in once before fanning out
 
-    def fetch(item: PageItem) -> tuple[str, dict[str, dict[str, Any]]]:
-        rows = client.get_all_members(f"/api/items/{item.id}/data")
-        return item.id, {str(d.get("label")): d for d in rows if isinstance(d, dict)}
+    def fetch(item_id: str) -> tuple[str, dict[str, dict[str, Any]]]:
+        rows = client.get_all_members(f"/api/items/{item_id}/data")
+        return item_id, {str(d.get("label")): d for d in rows if isinstance(d, dict)}
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        return dict(pool.map(fetch, items))
+        return dict(pool.map(fetch, item_ids))
+
+
+def _find_price_rows(page: str) -> tuple[int, int, list[str]] | None:
+    """Locate the trailing price-total rows of the collection Info block."""
+    start = page.find(INFO_START)
+    end = page.find(INFO_END, start + 1) if start != -1 else -1
+    if end == -1:
+        return None
+    rows: list[re.Match[str]] = []
+    for match in re.finditer(re.escape(DATUM_ROW_START), page[start:end]):
+        row = PRICE_ROW_RE.match(page, start + match.start())
+        # Collection data rows carry markup; price totals are plain text.
+        if row and re.search(r"\d", row.group(2)):
+            rows.append(row)
+        else:
+            rows = []
+    if not rows:
+        return None
+    return rows[0].start(), rows[-1].end(), [html.unescape(row.group(1)) for row in rows]
+
+
+def _base_price_label(label: str) -> str:
+    for suffix in (NOT_OWNED_SUFFIX, OWNED_SUFFIX):
+        if label.endswith(suffix):
+            return label[: -len(suffix)]
+    return label
+
+
+def _price_amount(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _collection_prices(
+    client: KoillectionClient, collection_id: str
+) -> tuple[dict[str, dict[str, float]], bool, dict[str, dict[str, dict[str, Any]]]]:
+    """Sum price fields for a collection and its children, splitting by Owned."""
+    totals: dict[str, dict[str, float]] = {}
+    any_split = False
+    root_data: dict[str, dict[str, dict[str, Any]]] = {}
+    pending = [collection_id]
+    while pending:
+        current = pending.pop(0)
+        items = [i for i in client.get_all_members(f"/api/collections/{current}/items") if isinstance(i, dict)]
+        data = _load_item_data(client, [str(i["id"]) for i in items]) if items else {}
+        if current == collection_id:
+            root_data = data
+        split = any(row.get("Owned", {}).get("type") == "checkbox" for row in data.values())
+        any_split = any_split or split
+        for item in items:
+            row = data.get(str(item["id"]), {})
+            quantity = item.get("quantity")
+            quantity = 1 if quantity is None else int(quantity)
+            suffix = ""
+            if split:
+                suffix = OWNED_SUFFIX if _is_owned(row.get("Owned")) else NOT_OWNED_SUFFIX
+            for label, datum in row.items():
+                if datum.get("type") != "price":
+                    continue
+                currencies = totals.setdefault(label + suffix, {})
+                currency = str(datum.get("currency") or "")
+                currencies[currency] = currencies.get(currency, 0.0) + _price_amount(datum.get("value")) * quantity
+        pending.extend(
+            str(child["id"])
+            for child in client.get_all_members(f"/api/collections/{current}/children")
+            if isinstance(child, dict)
+        )
+    return totals, any_split, root_data
+
+
+def _format_total(amount: float, currency: str) -> str:
+    if not currency:
+        return f"¤{amount:,.2f}"
+    return _format_price(amount, currency)
+
+
+def _render_price_rows(totals: dict[str, dict[str, float]]) -> str:
+    order = {NOT_OWNED_SUFFIX: 1, OWNED_SUFFIX: 2}
+
+    def sort_key(label: str) -> tuple[str, int]:
+        base = _base_price_label(label)
+        return base, order.get(label[len(base):], 0)
+
+    out = []
+    for label in sorted(totals, key=sort_key):
+        amounts = " + ".join(_format_total(amount, currency) for currency, amount in totals[label].items())
+        out.append(f'{DATUM_ROW_START}<span class="label">{_esc(label)} :</span> {amounts}</div>')
+    return "".join(out)
 
 
 def enhance_collection_html(
@@ -374,7 +477,28 @@ def enhance_collection_html(
     if f"/user/{username}/collections/{collection_id}" not in page:
         return page
     found = _find_items_block(page)
+    price_rows = None if path.rstrip("/").endswith("/items") else _find_price_rows(page)
+    if found is None and price_rows is None:
+        return page
+
+    client: KoillectionClient | None = None
+    preloaded: dict[str, dict[str, dict[str, Any]]] = {}
+    if price_rows is not None:
+        try:
+            client = KoillectionClient()
+            totals, any_split, preloaded = _collection_prices(client, collection_id)
+            row_start, row_end, labels = price_rows
+            computed = {_base_price_label(label) for label in totals}
+            if any_split and totals and all(_base_price_label(label) in computed for label in labels):
+                page = page[:row_start] + _render_price_rows(totals) + page[row_end:]
+                found = _find_items_block(page)
+        except Exception:  # noqa: BLE001 - keep the stock price totals
+            log.exception("Price split failed")
+            preloaded = {}
+
     if found is None:
+        if client is not None:
+            client.close()
         return page
     saved, start, end = found
     block = page[start:end]
@@ -383,12 +507,16 @@ def enhance_collection_html(
     owned_filter = items_owned
     show_owned = False
     items = _parse_items(saved, block)
-    client: KoillectionClient | None = None
 
     try:
         data: dict[str, dict[str, dict[str, Any]]] = {}
+        if items and all(item.id in preloaded for item in items):
+            data = preloaded
         owned_flags = _owned_flags_from_list(block, items) if saved == "list" else None
-        if owned_flags is not None:
+        if owned_flags is None and data:
+            owned_flags = _owned_flags_from_data(data, items)
+            show_owned = any(row.get("Owned", {}).get("type") == "checkbox" for row in data.values())
+        elif owned_flags is not None:
             show_owned = True
         elif items:
             client = KoillectionClient()

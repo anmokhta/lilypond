@@ -1,6 +1,6 @@
 # lilypond-sidecar (Goal 1 Track B)
 
-Compose-friendly web sidecar that sits in front of stock Koillection. It adds temporary **List / Grid** buttons and an **Owned** filter on collection pages, and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
+Compose-friendly web sidecar that sits in front of stock Koillection. It shows the **LilyPond** name on Koillection pages, adds temporary **List / Grid** buttons, an **Owned** filter, and an owned / not-owned price split on collection pages, and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
 
 ```text
 [browser] → :3120  lilypond-sidecar proxy ──HTTP──► koillection:80
@@ -9,7 +9,9 @@ Compose-friendly web sidecar that sits in front of stock Koillection. It adds te
 
 ## What it does
 
-1. **Fronts Koillection** on the usual address. Every other Koillection page, login, item page, and API call is passed through unchanged.
+1. **Fronts Koillection** on the usual address:
+   - Pages still come from Koillection. The name shown in the header, login welcome, browser tab, and home-screen title is **LilyPond**.
+   - API calls, images, and other files pass through unchanged.
 2. **List / Grid buttons** on your own collection pages (`/collections/<id>` and `/collections/<id>/items`):
    - **Grid** and **List** appear just above the items.
    - Clicking one changes the view for that visit (`?itemsView=list` or `?itemsView=grid`).
@@ -22,13 +24,22 @@ Compose-friendly web sidecar that sits in front of stock Koillection. It adds te
    - **All** shows every item. **Owned** shows only owned items. **Not owned** shows only items that are not owned.
    - The filter lasts for that visit only (`?itemsOwned=owned` or `?itemsOwned=not-owned`).
    - Grid, List, and the owned filter can be used together.
-4. **Display-order helper** under `/_lilypond/display-order`:
+4. **Owned / not-owned price split** in the Info block of your own collection pages (`/collections/<id>`):
+   - When a collection has items with an Owned checkbox, each price total is shown as two rows, such as **List Price (not owned)** and **List Price (owned)**.
+   - Items with Owned checked count toward `(owned)`. All other items in that collection count toward `(not owned)`.
+   - Totals cover every item in the collection, multiply each price by the item quantity, and keep each currency separate.
+   - Prices from child collections are included, as in Koillection’s own totals. Each child is split only if its items have an Owned checkbox.
+   - The totals always cover the whole collection, even while the Owned filter is on.
+   - Collections without an Owned checkbox keep Koillection’s single price total.
+   - Shared collection links keep Koillection’s single price total.
+   - If the sidecar cannot load the items, the page keeps Koillection’s price total.
+5. **Display-order helper** under `/_lilypond/display-order`:
    - Lists top-level collections and their children.
    - Assigns a numeric **Display order** on each child (collection-level `/api/data` datum, type `number`).
    - Sets the parent’s `childrenDisplayConfiguration.sortingProperty` to `Display order` (ASC).
    - Always shows a dry-run preview; apply only after you type `apply`.
 
-Koillection itself stays unchanged, so updating the stock Koillection image does not remove the buttons. No fork, no Docker socket, no shared DB/uploads volumes.
+Koillection itself stays unchanged, so updating the stock Koillection image does not remove the LilyPond name, the buttons, or the price split. No fork, no Docker socket, no shared DB/uploads volumes.
 
 ## Local run
 
@@ -70,7 +81,7 @@ Build from repo root:
 docker build -f lilypond-sidecar/Dockerfile -t lilypond-sidecar:local .
 ```
 
-On tertius the sidecar is in the Koillection stack and publishes `3120:3121`. Koillection is reached only on the Docker network.
+On tertius the sidecar is in the Koillection stack and publishes `3120:3121`. Koillection is reached only on the Docker network. After rebuilding the image, recreate the `lilypond-sidecar` container to pick up the change. `/health` reports whether the sidecar can reach Koillection.
 
 ## Safety
 
@@ -78,7 +89,7 @@ On tertius the sidecar is in the Koillection stack and publishes `3120:3121`. Ko
 - Secrets only in env / Portainer — not in the image or git.
 - `/_lilypond/*` requires a logged-in Koillection session for `KOILLECTION_USERNAME`.
 - Stopping the sidecar takes port 3120 offline. To roll back, publish `"3120:80"` on `koillection` again and move the sidecar to `"3121:3121"`.
-- A future Koillection update can change the page layout. The buttons would still be in the sidecar, but they might need a small sidecar fix if the page layout changes.
+- A future Koillection update can change the page layout. The LilyPond name, buttons, and price split would still be in the sidecar, but they might need a small sidecar fix if the page layout changes.
 
 ## Next
 

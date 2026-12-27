@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response, StreamingResponse
 
-from lilypond_sidecar import view_switch
+from lilypond_sidecar import branding, view_switch
 
 log = logging.getLogger("lilypond_sidecar.proxy")
 
@@ -83,40 +83,48 @@ async def proxy_to_koillection(request: Request) -> Response:
     target = httpx.URL(upstream_base()).copy_with(raw_path=raw_path + (b"?" + query if query else b""))
 
     enhance = request.method == "GET" and view_switch.collection_id_from_path(path) is not None
+    rewrite = request.method in {"GET", "HEAD"}
     has_body = "content-length" in request.headers or "transfer-encoding" in request.headers
     client = _http()
     upstream_request = client.build_request(
         request.method,
         target,
-        headers=_request_headers(request, identity=enhance),
+        headers=_request_headers(request, identity=enhance or rewrite),
         content=request.stream() if has_body else None,
     )
     try:
         upstream = await client.send(upstream_request, stream=True)
     except httpx.HTTPError as exc:
         log.warning("Koillection upstream unavailable: %s", exc)
-        return PlainTextResponse("Koillection is not reachable right now.", status_code=502)
+        return PlainTextResponse("LilyPond is not reachable right now.", status_code=502)
 
     content_type = upstream.headers.get("content-type", "")
-    if enhance and upstream.status_code == 200 and "text/html" in content_type:
+    html = "text/html" in content_type
+    manifest = path.rstrip("/").endswith("/manifest.json") or path == "/manifest.json"
+    if request.method == "GET" and upstream.status_code == 200 and (html or manifest):
         try:
             body = await upstream.aread()
         finally:
             await upstream.aclose()
         try:
-            page = body.decode("utf-8")
-            page = await run_in_threadpool(
-                view_switch.enhance_collection_html,
-                page,
-                path=path,
-                query=query.decode("latin-1"),
-                items_view=view_switch.normalize_view(request.query_params.get("itemsView")),
-                items_owned=view_switch.normalize_owned(request.query_params.get("itemsOwned")),
-                username=os.getenv("KOILLECTION_USERNAME", ""),
-            )
-            body = page.encode("utf-8")
+            if html:
+                page = body.decode("utf-8")
+                if enhance:
+                    page = await run_in_threadpool(
+                        view_switch.enhance_collection_html,
+                        page,
+                        path=path,
+                        query=query.decode("latin-1"),
+                        items_view=view_switch.normalize_view(request.query_params.get("itemsView")),
+                        items_owned=view_switch.normalize_owned(request.query_params.get("itemsOwned")),
+                        username=os.getenv("KOILLECTION_USERNAME", ""),
+                    )
+                page = branding.rebrand_html(page)
+                body = page.encode("utf-8")
+            elif manifest:
+                body = branding.rebrand_manifest(body)
         except Exception:  # noqa: BLE001 - never break the stock page
-            log.exception("View switch injection failed")
+            log.exception("Sidecar page rewrite failed")
         response = Response(content=body, status_code=upstream.status_code)
         response.raw_headers = _response_headers(
             upstream, drop={b"content-length", b"content-encoding"}
