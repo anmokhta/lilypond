@@ -13,6 +13,9 @@ from urllib.parse import parse_qsl, urlencode
 
 from koillection_mcp.client import KoillectionClient
 
+from lilypond_sidecar.column_filter import add_column_filter, list_columns
+from lilypond_sidecar.hover_details import add_hover_details, details_button
+
 COLLECTION_PAGE_RE = re.compile(r"^/collections/([0-9a-fA-F-]{36})(?:/items)?/?$")
 GRID_START = '<div id="collection-items" class="grid-container-items">'
 LIST_START = '<table class="highlight items-table"'
@@ -170,6 +173,9 @@ def _buttons(path: str, query: str, active_view: str, owned_filter: str | None, 
             )
         parts.append("</div>")
     parts.append('<div class="lilypond-view-switch" role="group" aria-label="Item view">')
+    collection_id = collection_id_from_path(path)
+    if active_view == "grid" and collection_id:
+        parts.append(details_button(collection_id))
     for view, icon, label in (("grid", "th", "Grid"), ("list", "list", "List")):
         parts.append(
             _switch_link(
@@ -507,6 +513,7 @@ def enhance_collection_html(
     owned_filter = items_owned
     show_owned = False
     items = _parse_items(saved, block)
+    grid_filter_source: str | None = None
 
     try:
         data: dict[str, dict[str, dict[str, Any]]] = {}
@@ -537,6 +544,7 @@ def enhance_collection_html(
             visible = [item for item in items if owned_flags.get(item.id, False) == want_owned]
             need_render = True
 
+        cfg: dict[str, Any] | None = None
         if need_render and items:
             if client is None:
                 client = KoillectionClient()
@@ -556,13 +564,40 @@ def enhance_collection_html(
                 vis = re.search(r'<span class="visibility"[^>]*>.*?</span>', page, re.DOTALL)
                 replacement = _render_list(visible, cfg, data, vis.group(0) if vis else "")
             active = target_view
+
+        if active == "grid" and items:
+            try:
+                if saved == "list":
+                    if any(key not in {"name", "koi-quantity"} for key, _ in list_columns(block)):
+                        grid_filter_source = block
+                else:
+                    if client is None:
+                        client = KoillectionClient()
+                    if cfg is None:
+                        collection = client.get(f"/api/collections/{collection_id}")
+                        cfg = collection.get("itemsDisplayConfiguration") or {}
+                    if cfg.get("columns"):
+                        if not data:
+                            data = _load_data(client, visible)
+                        source_cfg = {**cfg, "showActions": False, "showVisibility": False}
+                        grid_filter_source = _render_list(visible, source_cfg, data, "")
+            except Exception:  # noqa: BLE001 - keep the plain name filter
+                log.exception("Grid column filter failed")
+                grid_filter_source = None
     except Exception:  # noqa: BLE001 - fall back to the stock view
         replacement = block
         active = saved
         owned_filter = None
+        grid_filter_source = None
     finally:
         if client is not None:
             client.close()
 
     updated = page[:start] + _buttons(path, query, active, owned_filter, show_owned) + replacement + page[end:]
+    if active == "list":
+        updated = add_column_filter(updated, replacement)
+    elif active == "grid":
+        if grid_filter_source:
+            updated = add_column_filter(updated, grid_filter_source, hidden_source=True)
+        updated = add_hover_details(updated)
     return updated.replace("</head>", STYLE + "</head>", 1)

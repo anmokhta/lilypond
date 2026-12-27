@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from koillection_mcp.client import KoillectionClient, KoillectionError
 
 from lilypond_sidecar import display_order as order_helper
+from lilypond_sidecar import hover_details
 from lilypond_sidecar.history import record, timed
 from lilypond_sidecar.proxy import has_koillection_session, proxy_to_koillection
 
@@ -248,6 +249,16 @@ async def display_order_apply(request: Request, collection_id: str) -> HTMLRespo
         "display_order_done.html",
         {"result": result, "collection_id": collection_id},
     )
+
+
+@app.get("/_lilypond/details/{collection_id}/{item_id}", dependencies=_LOGIN)
+def grid_item_details(collection_id: str, item_id: str) -> dict[str, Any]:
+    if not (hover_details.UUID_RE.match(collection_id) and hover_details.UUID_RE.match(item_id)):
+        raise HTTPException(status_code=404)
+    try:
+        return hover_details.item_details(collection_id, item_id)
+    except KoillectionError as exc:
+        raise HTTPException(status_code=502, detail="Details are unavailable") from exc
 
 
 @app.api_route(

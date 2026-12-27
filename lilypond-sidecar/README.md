@@ -1,6 +1,6 @@
 # lilypond-sidecar (Goal 1 Track B)
 
-Compose-friendly web sidecar that sits in front of stock Koillection. It shows the **LilyPond** name on Koillection pages, adds temporary **List / Grid** buttons, an **Owned** filter, and an owned / not-owned price split on collection pages, and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
+Compose-friendly web sidecar that sits in front of stock Koillection. It shows the **LilyPond** name on Koillection pages, adds temporary **List / Grid** buttons, an **Owned** filter, an owned / not-owned price split, a **column filter**, and a **Details** hover view on collection pages, and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
 
 ```text
 [browser] → :3120  lilypond-sidecar proxy ──HTTP──► koillection:80
@@ -33,13 +33,20 @@ Compose-friendly web sidecar that sits in front of stock Koillection. It shows t
    - Collections without an Owned checkbox keep Koillection’s single price total.
    - Shared collection links keep Koillection’s single price total.
    - If the sidecar cannot load the items, the page keeps Koillection’s price total.
-5. **Display-order helper** under `/_lilypond/display-order`:
+5. **Column filter** to the left of the filter box:
+   - The dropdown lists **Name** and the list's columns, and starts on **Name**.
+   - Typing filters the chosen column.
+   - Grid view shows the dropdown when the collection has list columns set. Otherwise it keeps the plain name filter.
+6. **Details button** in grid view:
+   - When on, hovering over an item shows its list columns, or its short fields if there are no list columns.
+   - Long-text fields, pictures, files, and empty fields are left out.
+7. **Display-order helper** under `/_lilypond/display-order`:
    - Lists top-level collections and their children.
    - Assigns a numeric **Display order** on each child (collection-level `/api/data` datum, type `number`).
    - Sets the parent’s `childrenDisplayConfiguration.sortingProperty` to `Display order` (ASC).
    - Always shows a dry-run preview; apply only after you type `apply`.
 
-Koillection itself stays unchanged, so updating the stock Koillection image does not remove the LilyPond name, the buttons, or the price split. No fork, no Docker socket, no shared DB/uploads volumes.
+Koillection itself stays unchanged, so updating the stock Koillection image does not remove these features. No fork, no Docker socket, no shared DB/uploads volumes.
 
 ## Local run
 
@@ -89,7 +96,7 @@ On tertius the sidecar is in the Koillection stack and publishes `3120:3121`. Ko
 - Secrets only in env / Portainer — not in the image or git.
 - `/_lilypond/*` requires a logged-in Koillection session for `KOILLECTION_USERNAME`.
 - Stopping the sidecar takes port 3120 offline. To roll back, publish `"3120:80"` on `koillection` again and move the sidecar to `"3121:3121"`.
-- A future Koillection update can change the page layout. The LilyPond name, buttons, and price split would still be in the sidecar, but they might need a small sidecar fix if the page layout changes.
+- A future Koillection update can change the page layout. These features would still be in the sidecar, but they might need a small sidecar fix if the page layout changes.
 
 ## Next
 
