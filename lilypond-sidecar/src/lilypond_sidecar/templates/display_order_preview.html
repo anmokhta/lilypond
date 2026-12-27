@@ -38,7 +38,7 @@
     <pre>{{ preview_json }}</pre>
   </details>
 
-  <form method="post" action="/display-order/{{ collection_id }}/apply" class="card">
+  <form method="post" action="/_lilypond/display-order/{{ collection_id }}/apply" class="card">
     {% for cid, value in orders.items() %}
       <input type="hidden" name="order[{{ cid }}]" value="{{ value }}">
     {% endfor %}
@@ -48,6 +48,6 @@
              style="padding:0.35rem 0.5rem;border:1px solid var(--border);border-radius:4px;font:inherit;">
     </p>
     <button type="submit" class="danger">Apply to Koillection</button>
-    <a class="btn secondary" href="/display-order/{{ collection_id }}">Edit orders</a>
+    <a class="btn secondary" href="/_lilypond/display-order/{{ collection_id }}">Edit orders</a>
   </form>
 {% endblock %}

@@ -12,7 +12,7 @@
   </p>
   <p class="muted">Assign integers (10, 20, 30… leave gaps to insert later). Preview first — nothing is written until you confirm apply.</p>
 
-  <form method="post" action="/display-order/{{ parent_id }}/preview" class="card">
+  <form method="post" action="/_lilypond/display-order/{{ parent_id }}/preview" class="card">
     <table>
       <thead>
         <tr>
@@ -38,7 +38,7 @@
     {% if children %}
       <p style="margin-top: 1rem;">
         <button type="submit">Preview writes</button>
-        <a class="btn secondary" href="/display-order">Back</a>
+        <a class="btn secondary" href="/_lilypond/display-order">Back</a>
       </p>
     {% endif %}
   </form>

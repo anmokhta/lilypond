@@ -1,19 +1,30 @@
 # lilypond-sidecar (Goal 1 Track B)
 
-Compose-friendly web sidecar beside stock Koillection. **Slice 0:** Display-order helper (preview → apply). AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
+Compose-friendly web sidecar that sits in front of stock Koillection. It adds temporary **List / Grid** buttons on collection pages and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
 
 ```text
-[browser] → :3121  lilypond-sidecar  ──REST──► Koillection API
+[browser] → :3120  lilypond-sidecar proxy ──HTTP──► koillection:80
+                         └── /_lilypond/* UI ──REST──► Koillection API
 ```
 
-## What slice 0 does
+## What it does
 
-1. Lists top-level collections and their children.
-2. Lets you assign a numeric **Display order** on each child (stored as a collection-level `/api/data` datum, type `number`).
-3. Sets the parent’s `childrenDisplayConfiguration.sortingProperty` to `Display order` (ASC).
-4. Always shows a dry-run preview; apply only after you type `apply`.
+1. **Fronts Koillection** on the usual address. Every other Koillection page, login, item page, and API call is passed through unchanged.
+2. **List / Grid buttons** on your own collection pages (`/collections/<id>` and `/collections/<id>/items`):
+   - **Grid** and **List** appear just above the items.
+   - Clicking one changes the view for that visit (`?itemsView=list` or `?itemsView=grid`).
+   - The collection’s saved default stays the same. WATCHES stays a list by default. Most other collections stay a picture grid by default.
+   - Switching back to the saved view shows Koillection’s original page.
+   - WATCHES list keeps its current columns, including price.
+   - Collections that have never had list columns set up get a plain list of picture and name.
+   - Shared collection links stay as Koillection shows them today.
+3. **Display-order helper** under `/_lilypond/display-order`:
+   - Lists top-level collections and their children.
+   - Assigns a numeric **Display order** on each child (collection-level `/api/data` datum, type `number`).
+   - Sets the parent’s `childrenDisplayConfiguration.sortingProperty` to `Display order` (ASC).
+   - Always shows a dry-run preview; apply only after you type `apply`.
 
-Stock Koillection’s grid/list then sorts children by that field. No fork, no Docker socket, no shared DB/uploads volumes.
+Koillection itself stays unchanged, so updating the stock Koillection image does not remove the buttons. No fork, no Docker socket, no shared DB/uploads volumes.
 
 ## Local run
 
@@ -30,7 +41,8 @@ Env (same names as the MCP):
 
 | Variable | Purpose |
 |---|---|
-| `KOILLECTION_BASE_URL` | e.g. `http://192.168.86.31:3120` locally; `http://koillection:80` in Compose |
+| `KOILLECTION_BASE_URL` | API base: `http://koillection:80` in Compose |
+| `KOILLECTION_UPSTREAM_URL` | optional HTML upstream (defaults to `KOILLECTION_BASE_URL`) |
 | `KOILLECTION_USERNAME` | `anmokhta` |
 | `KOILLECTION_PASSWORD` | from secrets — never commit |
 | `LILYPOND_SIDECAR_LOG_FILE` | optional JSONL path (default `./logs/calls.jsonl`) |
@@ -41,7 +53,8 @@ Env (same names as the MCP):
 See [`docker-compose.example.yml`](docker-compose.example.yml). Summary:
 
 - Join external network `koillection_default` (or add the service to the existing Koillection stack).
-- Publish host port **3121**.
+- Publish host port **3120** for the Koillection front.
+- Leave the stock Koillection container on the shared network without publishing 3120 itself.
 - Own volume for logs only.
 - **Never** mount `/var/run/docker.sock`.
 - Koillection must not `depends_on` this service for readiness.
@@ -53,11 +66,15 @@ Build from repo root:
 docker build -f lilypond-sidecar/Dockerfile -t lilypond-sidecar:local .
 ```
 
+On tertius the sidecar is in the Koillection stack and publishes `3120:3121`. Koillection is reached only on the Docker network.
+
 ## Safety
 
 - Dry-run preview before every apply.
 - Secrets only in env / Portainer — not in the image or git.
-- Stopping the sidecar leaves stock Koillection unaffected.
+- `/_lilypond/*` requires a logged-in Koillection session for `KOILLECTION_USERNAME`.
+- Stopping the sidecar takes port 3120 offline. To roll back, publish `"3120:80"` on `koillection` again and move the sidecar to `"3121:3121"`.
+- A future Koillection update can change the page layout. The buttons would still be in the sidecar, but they might need a small sidecar fix if the page layout changes.
 
 ## Next
 

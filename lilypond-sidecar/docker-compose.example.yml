@@ -1,4 +1,5 @@
 # Example for Portainer / Compose on tertius.
+# The sidecar publishes 3120 and proxies Koillection. Leave Koillection unpublished.
 # Prefer joining the existing Koillection network. Do NOT expose the Docker socket.
 # Andrew must approve any stack change on tertius before deploying.
 #
@@ -17,7 +18,7 @@ services:
     image: lilypond-sidecar:local
     container_name: lilypond-sidecar
     ports:
-      - "3121:3121"
+      - "3120:3121"
     environment:
       # In-stack: use the Koillection service DNS name, not the LAN IP.
       KOILLECTION_BASE_URL: http://koillection:80

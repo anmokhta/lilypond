@@ -1,20 +1,22 @@
-"""FastAPI app: health + Display-order helper (Track B slice 0)."""
+"""FastAPI app: Koillection front proxy + Display-order helper."""
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from koillection_mcp.client import KoillectionClient, KoillectionError
 
 from lilypond_sidecar import display_order as order_helper
 from lilypond_sidecar.history import record, timed
+from lilypond_sidecar.proxy import has_koillection_session, proxy_to_koillection
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 _PROJECT_ROOT = _PACKAGE_DIR.parents[1]
@@ -24,7 +26,30 @@ _TEMPLATES = Jinja2Templates(directory=str(_PACKAGE_DIR / "templates"))
 load_dotenv(_PROJECT_ROOT / ".env")
 load_dotenv()
 
-app = FastAPI(title="Lilypond sidecar", version="0.1.0")
+app = FastAPI(
+    title="Lilypond sidecar",
+    version="0.2.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
+
+
+class _LoginRequired(Exception):
+    pass
+
+
+async def _require_login(request: Request) -> None:
+    if not await has_koillection_session(request):
+        raise _LoginRequired
+
+
+@app.exception_handler(_LoginRequired)
+async def _redirect_to_login(request: Request, exc: _LoginRequired) -> Response:
+    return RedirectResponse(url="/", status_code=303)
+
+
+_LOGIN = [Depends(_require_login)]
 
 
 def _client() -> KoillectionClient:
@@ -32,6 +57,7 @@ def _client() -> KoillectionClient:
 
 
 @app.get("/health")
+@app.get("/_lilypond/health", dependencies=_LOGIN)
 def health() -> dict[str, Any]:
     client = _client()
     try:
@@ -47,8 +73,9 @@ def health() -> dict[str, Any]:
         client.close()
 
 
-@app.get("/", response_class=HTMLResponse)
-def index(request: Request) -> HTMLResponse:
+@app.get("/_lilypond", response_class=HTMLResponse, dependencies=_LOGIN)
+@app.get("/_lilypond/", response_class=HTMLResponse, dependencies=_LOGIN)
+def lilypond_index(request: Request) -> HTMLResponse:
     client = _client()
     try:
         health_payload = client.health()
@@ -63,7 +90,7 @@ def index(request: Request) -> HTMLResponse:
     )
 
 
-@app.get("/display-order", response_class=HTMLResponse)
+@app.get("/_lilypond/display-order", response_class=HTMLResponse, dependencies=_LOGIN)
 def display_order_pick(request: Request) -> HTMLResponse:
     client = _client()
     try:
@@ -85,7 +112,7 @@ def display_order_pick(request: Request) -> HTMLResponse:
     )
 
 
-@app.get("/display-order/{collection_id}", response_class=HTMLResponse)
+@app.get("/_lilypond/display-order/{collection_id}", response_class=HTMLResponse, dependencies=_LOGIN)
 def display_order_edit(request: Request, collection_id: str) -> HTMLResponse:
     client = _client()
     try:
@@ -116,7 +143,7 @@ def display_order_edit(request: Request, collection_id: str) -> HTMLResponse:
     )
 
 
-@app.post("/display-order/{collection_id}/preview", response_class=HTMLResponse)
+@app.post("/_lilypond/display-order/{collection_id}/preview", response_class=HTMLResponse, dependencies=_LOGIN)
 async def display_order_preview(request: Request, collection_id: str) -> HTMLResponse:
     form = dict(await request.form())
     try:
@@ -156,7 +183,6 @@ async def display_order_preview(request: Request, collection_id: str) -> HTMLRes
         finally:
             client.close()
 
-    # Stash preview JSON in a hidden field for apply (same request cycle via form)
     preview_json = json.dumps(preview)
     return _TEMPLATES.TemplateResponse(
         request,
@@ -170,7 +196,7 @@ async def display_order_preview(request: Request, collection_id: str) -> HTMLRes
     )
 
 
-@app.post("/display-order/{collection_id}/apply", response_class=HTMLResponse)
+@app.post("/_lilypond/display-order/{collection_id}/apply", response_class=HTMLResponse, dependencies=_LOGIN)
 async def display_order_apply(request: Request, collection_id: str) -> HTMLResponse:
     form = dict(await request.form())
     if form.get("confirm") != "apply":
@@ -188,7 +214,6 @@ async def display_order_apply(request: Request, collection_id: str) -> HTMLRespo
     client = _client()
     with timed() as t:
         try:
-            # Rebuild preview server-side so apply cannot drift from a tampered hidden JSON blob.
             preview = order_helper.build_preview(client, collection_id, orders)
             result = order_helper.apply_preview(client, preview)
             record(
@@ -225,12 +250,33 @@ async def display_order_apply(request: Request, collection_id: str) -> HTMLRespo
     )
 
 
+@app.api_route(
+    "/",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+)
+@app.api_route(
+    "/{path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+)
+async def koillection_front(request: Request, path: str = "") -> Response:
+    """Pass everything else through to stock Koillection, with view-switch injection."""
+    return await proxy_to_koillection(request)
+
+
 def main() -> None:
     import uvicorn
 
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     host = os.getenv("HOST", "0.0.0.0")
     port = int(os.getenv("PORT", "3121"))
-    uvicorn.run("lilypond_sidecar.app:app", host=host, port=port, reload=False)
+    uvicorn.run(
+        "lilypond_sidecar.app:app",
+        host=host,
+        port=port,
+        reload=False,
+        server_header=False,
+        date_header=False,
+    )
 
 
 if __name__ == "__main__":

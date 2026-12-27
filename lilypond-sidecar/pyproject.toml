@@ -1,7 +1,7 @@
 [project]
 name = "lilypond-sidecar"
-version = "0.1.0"
-description = "Goal 1 Track B sidecar — Display-order helper (slice 0); AI Organizer/Importer later"
+version = "0.2.0"
+description = "Goal 1 Track B sidecar — Koillection front proxy with List/Grid switch + Display-order helper"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
