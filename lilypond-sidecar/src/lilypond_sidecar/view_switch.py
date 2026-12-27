@@ -22,12 +22,18 @@ IMG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 SRC_RE = re.compile(r'\bsrc="([^"]*)"')
 CHIP_RE = re.compile(r'<span class="tag chip">x(\d+)</span>')
 QTY_RE = re.compile(r'data-column="koi-quantity">\s*<span data-value="(\d+)"')
+OWNED_CELL_RE = re.compile(
+    r'data-column="Owned"[^>]*>.*?checkbox-value" data-value="([^"]*)"',
+    re.DOTALL,
+)
+OWNED_TRUE = {"1", "true", "True"}
 
 DELETE_MESSAGE = "Are you sure you want to delete this item ? It will be permanently lost..."
 
 STYLE = """
 <style id="lilypond-view-switch-style">
-.lilypond-view-switch { display: flex; justify-content: flex-end; gap: 0.5rem; margin: 0 0 1rem; }
+.lilypond-view-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.6rem; margin: 0 0 1rem; }
+.lilypond-view-switch { display: flex; justify-content: flex-end; gap: 0.5rem; margin: 0; }
 .lilypond-view-switch a {
   display: inline-flex; align-items: center; gap: 0.35rem;
   padding: 0.3rem 0.8rem; border-radius: 4px; border: 1px solid #26a69a;
@@ -57,6 +63,15 @@ def collection_id_from_path(path: str) -> str | None:
 def normalize_view(value: str | None) -> str | None:
     lowered = (value or "").strip().lower()
     return lowered if lowered in {"list", "grid"} else None
+
+
+def normalize_owned(value: str | None) -> str | None:
+    lowered = (value or "").strip().lower().replace("_", "-")
+    if lowered in {"owned", "1"}:
+        return "owned"
+    if lowered in {"not-owned", "notowned", "0"}:
+        return "not-owned"
+    return None
 
 
 def _esc(value: Any) -> str:
@@ -109,21 +124,53 @@ def _parse_items(mode: str, block: str) -> list[PageItem]:
     return items
 
 
-def _view_href(path: str, query: str, view: str) -> str:
-    params = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k != "itemsView"]
-    params.append(("itemsView", view))
-    return f"{path}?{urlencode(params)}"
+def _page_href(path: str, query: str, *, view: str | None = None, owned: str | None = None) -> str:
+    params = [
+        (k, v)
+        for k, v in parse_qsl(query, keep_blank_values=True)
+        if k not in {"itemsView", "itemsOwned"}
+    ]
+    if view:
+        params.append(("itemsView", view))
+    if owned:
+        params.append(("itemsOwned", owned))
+    encoded = urlencode(params)
+    return f"{path}?{encoded}" if encoded else path
 
 
-def _buttons(path: str, query: str, active: str) -> str:
-    parts = ['<div class="lilypond-view-switch" role="group" aria-label="Item view">']
+def _switch_link(href: str, label: str, active: bool, icon: str | None = None) -> str:
+    current = ' class="is-active" aria-current="true"' if active else ""
+    glyph = f'<i class="fa fa-{icon} fa-fw" aria-hidden="true"></i>' if icon else ""
+    return f'<a href="{_esc(href)}"{current} title="{_esc(label)}">{glyph}{_esc(label)}</a>'
+
+
+def _buttons(path: str, query: str, active_view: str, owned_filter: str | None, show_owned: bool) -> str:
+    current_view = normalize_view(
+        dict(parse_qsl(query, keep_blank_values=True)).get("itemsView")
+    ) or active_view
+    parts = ['<div class="lilypond-view-toolbar">']
+    if show_owned:
+        parts.append('<div class="lilypond-view-switch" role="group" aria-label="Owned filter">')
+        for value, label in ((None, "All"), ("owned", "Owned"), ("not-owned", "Not owned")):
+            parts.append(
+                _switch_link(
+                    _page_href(path, query, view=current_view, owned=value),
+                    label,
+                    owned_filter == value,
+                )
+            )
+        parts.append("</div>")
+    parts.append('<div class="lilypond-view-switch" role="group" aria-label="Item view">')
     for view, icon, label in (("grid", "th", "Grid"), ("list", "list", "List")):
-        current = ' class="is-active" aria-current="true"' if view == active else ""
         parts.append(
-            f'<a href="{_esc(_view_href(path, query, view))}"{current} title="{label} view">'
-            f'<i class="fa fa-{icon} fa-fw" aria-hidden="true"></i>{label}</a>'
+            _switch_link(
+                _page_href(path, query, view=view, owned=owned_filter),
+                label,
+                view == active_view,
+                icon,
+            )
         )
-    parts.append("</div>")
+    parts.append("</div></div>")
     return "".join(parts)
 
 
@@ -270,6 +317,36 @@ def _render_list(
     return "".join(out)
 
 
+def _is_owned(datum: dict[str, Any] | None) -> bool:
+    return bool(datum) and datum.get("type") == "checkbox" and str(datum.get("value")) in OWNED_TRUE
+
+
+def _owned_flags_from_list(block: str, items: list[PageItem]) -> dict[str, bool] | None:
+    if 'data-column="Owned"' not in block:
+        return None
+    flags: dict[str, bool] = {}
+    marker = '<tr class="list-element'
+    chunks = block.split(marker)[1:]
+    if len(chunks) != len(items):
+        return None
+    for item, chunk in zip(items, chunks, strict=True):
+        match = OWNED_CELL_RE.search(chunk)
+        flags[item.id] = bool(match) and match.group(1) in OWNED_TRUE
+    return flags
+
+
+def _item_has_owned_checkbox(client: KoillectionClient, item: PageItem) -> bool:
+    rows = client.get_all_members(f"/api/items/{item.id}/data")
+    return any(
+        isinstance(row, dict) and row.get("label") == "Owned" and row.get("type") == "checkbox"
+        for row in rows
+    )
+
+
+def _owned_flags_from_data(data: dict[str, dict[str, dict[str, Any]]], items: list[PageItem]) -> dict[str, bool]:
+    return {item.id: _is_owned(data.get(item.id, {}).get("Owned")) for item in items}
+
+
 def _load_data(client: KoillectionClient, items: list[PageItem]) -> dict[str, dict[str, dict[str, Any]]]:
     client._auth_headers()  # log in once before fanning out
 
@@ -287,6 +364,7 @@ def enhance_collection_html(
     path: str,
     query: str,
     items_view: str | None,
+    items_owned: str | None,
     username: str,
 ) -> str:
     collection_id = collection_id_from_path(path)
@@ -302,31 +380,61 @@ def enhance_collection_html(
     block = page[start:end]
     active = saved
     replacement = block
+    owned_filter = items_owned
+    show_owned = False
+    items = _parse_items(saved, block)
+    client: KoillectionClient | None = None
 
-    if items_view and items_view != saved:
-        items = _parse_items(saved, block)
-        if items:
+    try:
+        data: dict[str, dict[str, dict[str, Any]]] = {}
+        owned_flags = _owned_flags_from_list(block, items) if saved == "list" else None
+        if owned_flags is not None:
+            show_owned = True
+        elif items:
             client = KoillectionClient()
-            try:
-                collection = client.get(f"/api/collections/{collection_id}")
-                cfg = collection.get("itemsDisplayConfiguration") or {}
-                if items_view == "grid":
-                    show_names = True
-                    owner = collection.get("owner")
-                    if isinstance(owner, str):
-                        user = client.get(owner)
-                        show_names = bool(user.get("displayItemsNameInGridView", True))
-                    replacement = _render_grid(items, show_names, bool(cfg.get("showItemQuantities")))
-                else:
-                    data = _load_data(client, items) if cfg.get("columns") else {}
-                    vis = re.search(r'<span class="visibility"[^>]*>.*?</span>', page, re.DOTALL)
-                    replacement = _render_list(items, cfg, data, vis.group(0) if vis else "")
-                active = items_view
-            except Exception:  # noqa: BLE001 - fall back to the stock view
-                replacement = block
-                active = saved
-            finally:
-                client.close()
+            show_owned = _item_has_owned_checkbox(client, items[0])
 
-    updated = page[:start] + _buttons(path, query, active) + replacement + page[end:]
+        if not show_owned:
+            owned_filter = None
+
+        visible = items
+        need_render = bool(items_view and items_view != saved)
+        if show_owned and owned_filter and items:
+            if owned_flags is None:
+                if client is None:
+                    client = KoillectionClient()
+                data = _load_data(client, items)
+                owned_flags = _owned_flags_from_data(data, items)
+            want_owned = owned_filter == "owned"
+            visible = [item for item in items if owned_flags.get(item.id, False) == want_owned]
+            need_render = True
+
+        if need_render and items:
+            if client is None:
+                client = KoillectionClient()
+            collection = client.get(f"/api/collections/{collection_id}")
+            cfg = collection.get("itemsDisplayConfiguration") or {}
+            target_view = items_view or saved
+            if target_view == "grid":
+                show_names = True
+                owner = collection.get("owner")
+                if isinstance(owner, str):
+                    user = client.get(owner)
+                    show_names = bool(user.get("displayItemsNameInGridView", True))
+                replacement = _render_grid(visible, show_names, bool(cfg.get("showItemQuantities")))
+            else:
+                if cfg.get("columns") and not data:
+                    data = _load_data(client, visible)
+                vis = re.search(r'<span class="visibility"[^>]*>.*?</span>', page, re.DOTALL)
+                replacement = _render_list(visible, cfg, data, vis.group(0) if vis else "")
+            active = target_view
+    except Exception:  # noqa: BLE001 - fall back to the stock view
+        replacement = block
+        active = saved
+        owned_filter = None
+    finally:
+        if client is not None:
+            client.close()
+
+    updated = page[:start] + _buttons(path, query, active, owned_filter, show_owned) + replacement + page[end:]
     return updated.replace("</head>", STYLE + "</head>", 1)

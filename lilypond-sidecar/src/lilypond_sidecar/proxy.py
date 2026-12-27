@@ -111,6 +111,7 @@ async def proxy_to_koillection(request: Request) -> Response:
                 path=path,
                 query=query.decode("latin-1"),
                 items_view=view_switch.normalize_view(request.query_params.get("itemsView")),
+                items_owned=view_switch.normalize_owned(request.query_params.get("itemsOwned")),
                 username=os.getenv("KOILLECTION_USERNAME", ""),
             )
             body = page.encode("utf-8")

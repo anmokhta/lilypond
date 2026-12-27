@@ -1,6 +1,6 @@
 # lilypond-sidecar (Goal 1 Track B)
 
-Compose-friendly web sidecar that sits in front of stock Koillection. It adds temporary **List / Grid** buttons on collection pages and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
+Compose-friendly web sidecar that sits in front of stock Koillection. It adds temporary **List / Grid** buttons and an **Owned** filter on collection pages, and keeps the Display-order helper. AI Organizer/Importer are later slices. Full plan: [`../goal-1-track-b.md`](../goal-1-track-b.md).
 
 ```text
 [browser] → :3120  lilypond-sidecar proxy ──HTTP──► koillection:80
@@ -18,7 +18,11 @@ Compose-friendly web sidecar that sits in front of stock Koillection. It adds te
    - WATCHES list keeps its current columns, including price.
    - Collections that have never had list columns set up get a plain list of picture and name.
    - Shared collection links stay as Koillection shows them today.
-3. **Display-order helper** under `/_lilypond/display-order`:
+3. **All / Owned / Not owned buttons** next to Grid and List, only on collections whose items have an Owned checkbox:
+   - **All** shows every item. **Owned** shows only owned items. **Not owned** shows only items that are not owned.
+   - The filter lasts for that visit only (`?itemsOwned=owned` or `?itemsOwned=not-owned`).
+   - Grid, List, and the owned filter can be used together.
+4. **Display-order helper** under `/_lilypond/display-order`:
    - Lists top-level collections and their children.
    - Assigns a numeric **Display order** on each child (collection-level `/api/data` datum, type `number`).
    - Sets the parent’s `childrenDisplayConfiguration.sortingProperty` to `Display order` (ASC).

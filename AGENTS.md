@@ -20,7 +20,7 @@ Do not build Goal 2/3 work early. Goal 1 findings that feed Goal 2 go in the Goa
 |---|---|
 | [`goal-1-koillection-mcp.md`](goal-1-koillection-mcp.md) | Active Track A plan: phases, acceptance tests, verified facts, findings |
 | [`goal-1-track-b.md`](goal-1-track-b.md) | Track B plan: Compose sidecar (AI Organizer/Importer) + optional later Koillection fork |
-| [`lilypond-sidecar/README.md`](lilypond-sidecar/README.md) | Track B sidecar (fronts Koillection on 3120 with a temporary List/Grid switch; Display-order helper at `/_lilypond/`) |
+| [`lilypond-sidecar/README.md`](lilypond-sidecar/README.md) | Track B sidecar (fronts Koillection on 3120 with a temporary List/Grid switch and Owned filter; Display-order helper at `/_lilypond/`) |
 | [`koillection-mcp/README.md`](koillection-mcp/README.md) | Server README: tools, dry-run contract, call history, client wiring |
 | [`README.md`](README.md) | Repo overview and roadmap |
 | [`homelab-mcp-summary.md`](homelab-mcp-summary.md), [`goal-2-*.md`](goal-2-mcp-fleet-and-central-manager.md), [`goal-3-*.md`](goal-3-homelab-systems-wireframe.md) | Later goals; background only |

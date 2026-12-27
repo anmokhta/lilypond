@@ -7,7 +7,7 @@ lilypond is two tracks:
 | Track | What | Status |
 |---|---|---|
 | **A — MCP server** | Let LLMs read from and write to Koillection: collections, templates, fields, tags, items, setup | Primary — build first |
-| **B — Sidecar (+ optional fork)** | Compose sidecar in front of stock Koillection: temporary List/Grid buttons, Display-order helper, later AI Organizer/Importer | Front proxy + List/Grid switch in [`lilypond-sidecar/`](lilypond-sidecar/); plan in [`goal-1-track-b.md`](goal-1-track-b.md) |
+| **B — Sidecar (+ optional fork)** | Compose sidecar in front of stock Koillection: temporary List/Grid buttons, Owned filter, Display-order helper, later AI Organizer/Importer | Front proxy + List/Grid switch in [`lilypond-sidecar/`](lilypond-sidecar/); plan in [`goal-1-track-b.md`](goal-1-track-b.md) |
 
 **Status (2026-10-20):** Track A phases 1–2 done in [`koillection-mcp/`](koillection-mcp/) — read tools plus CRUD (dry-run by default) for collections/subcollections, items, item data, templates, fields, tags, with JSONL call history. Run `uv run python scripts/test_crud_sandbox.py` for the self-cleaning CRUD lifecycle test. Next: populate real collections; bulk import/scrapers and the MCP manager app are later plans.
 
@@ -72,7 +72,7 @@ Details and open items: [`goal-1-koillection-mcp.md`](goal-1-koillection-mcp.md)
 |---|---|
 | [`goal-1-koillection-mcp.md`](goal-1-koillection-mcp.md) | **Active Track A plan** — phases, tools, acceptance tests, findings |
 | [`goal-1-track-b.md`](goal-1-track-b.md) | **Track B plan** — Compose sidecar (AI Organizer/Importer) + optional later fork |
-| [`lilypond-sidecar/README.md`](lilypond-sidecar/README.md) | Track B sidecar — Koillection front on 3120, temporary List/Grid buttons, Display-order helper at `/_lilypond/`; Compose/Portainer notes |
+| [`lilypond-sidecar/README.md`](lilypond-sidecar/README.md) | Track B sidecar — Koillection front on 3120, temporary List/Grid buttons, Owned filter, Display-order helper at `/_lilypond/`; Compose/Portainer notes |
 | [`homelab-mcp-summary.md`](homelab-mcp-summary.md) | Broader homelab MCP context (fleet, wireframe) — out of scope for lilypond proper |
 | [`goal-2-mcp-fleet-and-central-manager.md`](goal-2-mcp-fleet-and-central-manager.md) | Draft notes for a later fleet project |
 | [`goal-3-homelab-systems-wireframe.md`](goal-3-homelab-systems-wireframe.md) | Parked systems map |
